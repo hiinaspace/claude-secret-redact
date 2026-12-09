@@ -1,0 +1,11 @@
+{
+  "name": "hiina",
+  "owner": { "name": "Hiina", "email": "hiina@hiina.space" },
+  "plugins": [
+    {
+      "name": "secret-redact",
+      "source": "./",
+      "description": "Redact secrets from tool output with gitleaks before Claude sees them."
+    }
+  ]
+}

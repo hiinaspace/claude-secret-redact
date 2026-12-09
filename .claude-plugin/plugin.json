@@ -1,0 +1,10 @@
+{
+  "name": "secret-redact",
+  "version": "0.1.0",
+  "description": "PostToolUse hook that runs gitleaks over every tool result and replaces secrets with <redacted:RULE:last4> before the model or the session transcript sees them. Fails closed.",
+  "author": { "name": "Hiina", "email": "hiina@hiina.space" },
+  "homepage": "https://github.com/hiinaspace/claude-secret-redact",
+  "repository": "https://github.com/hiinaspace/claude-secret-redact",
+  "license": "WTFPL",
+  "keywords": ["security", "secrets", "redaction", "gitleaks", "hooks"]
+}
