@@ -21,6 +21,9 @@ Several named hook groups in one file all run.
 - **Deny:** print `{"decision": "deny", "reason": "..."}` and exit 0. The model sees
   `tool call denied by pre-tool hook: <reason>`. A denied call runs no later
   hooks and fires no PostToolUse.
+- **Allow:** print `{"decision": "allow"}`; `decision` is documented as required.
+  Antigravity desktop 2.38.0 appeared to deny every command, with an empty reason,
+  on a `{}` reply.
 - **PostToolUse stdin** (`payloads/agy-posttooluse-run_command-exit3.json`): same,
   plus `result` (a string: `Command exited with code N.\n\nCommand output:\n...`)
   and `error` (empty for a command that merely exited non-zero).

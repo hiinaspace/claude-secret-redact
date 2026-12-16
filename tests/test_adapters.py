@@ -193,13 +193,13 @@ class GuardShimTests(unittest.TestCase):
     def test_guard_receives_claude_shaped_payload(self):
         guard = """python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(2 if d["tool_name"]=="Bash" and d["tool_input"]["command"]=="marker" else 0)'"""
         self.assertEqual(self.shim("marker", guard)["decision"], "deny")
-        self.assertEqual(self.shim("other", guard), {})
+        self.assertEqual(self.shim("other", guard), {"decision": "allow"})
 
     def test_quiet_guards_allow(self):
-        self.assertEqual(self.shim("ls", "true", "exit 1"), {})
+        self.assertEqual(self.shim("ls", "true", "exit 1"), {"decision": "allow"})
 
     def test_other_tools_are_ignored(self):
-        self.assertEqual(self.shim("x", "exit 2", name="read_file"), {})
+        self.assertEqual(self.shim("x", "exit 2", name="read_file"), {"decision": "allow"})
 
     def test_guard_timeout_denies(self):
         sys.path.insert(0, str(SCRIPTS))

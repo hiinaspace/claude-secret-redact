@@ -12,6 +12,9 @@ agy ignores a hook that crashes or exits non-zero (fail open), so this shim
 catches its own errors and answers with an explicit deny. A guard that times
 out or cannot be started also denies; a guard that exits with any other
 non-zero status is ignored, as Claude Code does.
+
+Every reply carries a "decision": agy requires it, and the desktop app denied
+every command, with an empty reason, when the allow reply was {}.
 """
 
 import json
@@ -56,7 +59,7 @@ def main():
     call = event.get("toolCall") or {}
     command = (call.get("args") or {}).get("CommandLine")
     if call.get("name") != "run_command" or not isinstance(command, str):
-        print("{}")
+        verdict("allow")
         return
     payload = json.dumps({
         "session_id": event.get("conversationId"),
@@ -72,7 +75,7 @@ def main():
         if found:
             verdict(*found)
             return
-    print("{}")
+    verdict("allow")
 
 
 if __name__ == "__main__":
