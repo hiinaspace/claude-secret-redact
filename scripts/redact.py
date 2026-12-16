@@ -70,3 +70,26 @@ def redact(text, substitutions):
         return text
     pattern = re.compile("|".join(map(re.escape, sorted(substitutions, key=len, reverse=True))))
     return pattern.sub(lambda match: substitutions[match[0]], text)
+
+
+def strings(node):
+    """Every string inside a JSON-like value."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value)
+
+
+def replace(node, substitutions):
+    """Copy of a JSON-like value with every string redacted."""
+    if isinstance(node, str):
+        return redact(node, substitutions)
+    if isinstance(node, dict):
+        return {key: replace(value, substitutions) for key, value in node.items()}
+    if isinstance(node, list):
+        return [replace(value, substitutions) for value in node]
+    return node

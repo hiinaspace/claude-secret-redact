@@ -1,0 +1,23 @@
+{
+ "artifactDirectoryPath": "<app_data_dir>/brain/<conversationId>",
+ "conversationId": "00000000-0000-0000-0000-000000000000",
+ "cwd": "/workspace/project",
+ "hookEventName": "PreToolUse",
+ "lastUserInput": "Use run_command twice, one after the other. First: echo first; exit 3. Second: nohup sleep 30 &. Then tell me what each returned, briefly.",
+ "modelName": "gemini-4-neon-low",
+ "rootConversationId": "00000000-0000-0000-0000-000000000000",
+ "stepIdx": 2,
+ "toolCall": {
+  "args": {
+   "CommandLine": "echo first; exit 3",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo first and exit 3"
+  },
+  "id": "call_4650937875731942075",
+  "name": "run_command"
+ },
+ "transcriptPath": "<app_data_dir>/brain/<conversationId>/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/workspace/project"
+ ]
+}

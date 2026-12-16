@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Run Claude/Codex-shaped PreToolUse command guards from Antigravity (agy).
+
+Usage (as an agy PreToolUse hook command):
+    agy-guard-shim GUARD [GUARD ...]
+Each GUARD is a shell command string that reads a Claude-style hook payload on
+stdin: {"tool_name": "Bash", "tool_input": {"command": ...}, ...}. A guard
+denies by exiting 2 with its reason on stderr, or by printing
+{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": ...}}.
+
+agy ignores a hook that crashes or exits non-zero (fail open), so this shim
+catches its own errors and answers with an explicit deny. A guard that times
+out or cannot be started also denies; a guard that exits with any other
+non-zero status is ignored, as Claude Code does.
+"""
+
+import json
+import subprocess
+import sys
+
+GUARD_TIMEOUT = 5
+
+
+def verdict(decision, reason=""):
+    out = {"decision": decision}
+    if reason:
+        out["reason"] = reason
+    print(json.dumps(out))
+
+
+def guard_verdict(guard, payload):
+    """None to allow, else (decision, reason)."""
+    try:
+        done = subprocess.run(["sh", "-c", guard], input=payload, capture_output=True,
+                              timeout=GUARD_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return "deny", f"a command guard timed out after {GUARD_TIMEOUT}s: {guard.split()[0]}"
+    except OSError:
+        return "deny", "a command guard could not be started"
+    if done.returncode == 2:
+        return "deny", done.stderr.decode(errors="replace").strip() or "denied by a command guard"
+    if done.returncode != 0 or not done.stdout.strip():
+        return None
+    try:
+        out = json.loads(done.stdout).get("hookSpecificOutput") or {}
+    except ValueError:
+        return None
+    decision = out.get("permissionDecision")
+    if decision in ("deny", "ask"):
+        return decision, out.get("permissionDecisionReason", "")
+    return None
+
+
+def main():
+    event = json.load(sys.stdin)
+    call = event.get("toolCall") or {}
+    command = (call.get("args") or {}).get("CommandLine")
+    if call.get("name") != "run_command" or not isinstance(command, str):
+        print("{}")
+        return
+    payload = json.dumps({
+        "session_id": event.get("conversationId"),
+        "transcript_path": event.get("transcriptPath"),
+        "cwd": event.get("cwd"),
+        "hook_event_name": "PreToolUse",
+        "permission_mode": "default",
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+    }).encode()
+    for guard in sys.argv[1:]:
+        found = guard_verdict(guard, payload)
+        if found:
+            verdict(*found)
+            return
+    print("{}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        verdict("deny", "agy-guard-shim failed; refusing the command (fail closed)")

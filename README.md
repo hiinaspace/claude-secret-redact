@@ -108,3 +108,23 @@ that the wrapper works. Against the gitleaks defaults alone, every headerless-DE
 ## License
 
 WTFPL. See `LICENSE`.
+
+## Antigravity and Codex adapters
+
+`scripts/secret-redact-agy-hook` (agy `PostToolUse`, answers with `overwriteResult`) and
+`scripts/secret-redact-codex-hook` (Codex `PostToolUse`, answers with a `block` decision that
+carries the redacted text) reuse the same scanner and fail closed: a scanner error or timeout
+produces a withheld notice. `scripts/agy-guard-shim GUARD...` lets agy run command guards written
+for Claude Code's `PreToolUse` payload. See `docs/antigravity-codex-hooks.md` for the observed
+behaviour and example `hooks.json` entries. Tests: `python3 -I tests/test_adapters.py`.
+
+agy `hooks.json` example:
+
+```json
+{
+  "secret-redact": {
+    "PostToolUse": [{"matcher": "*", "hooks": [
+      {"type": "command", "command": "/path/to/scripts/secret-redact-agy-hook", "timeout": 15}]}]
+  }
+}
+```
