@@ -35,6 +35,25 @@ def der_b64(*genpkey_args, convert=None):
     return base64.b64encode(der).decode()
 
 
+EC = ("-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256")
+PEM_KINDS = {  # genpkey arguments, then the label the PEM header carries
+    "pkcs8": (EC, "PRIVATE KEY"),
+    "ec-sec1": (EC, "EC PRIVATE KEY"),
+    "rsa": (("-algorithm", "RSA"), "RSA PRIVATE KEY"),
+    "ed25519": (("-algorithm", "ED25519"), "ED25519 PRIVATE KEY"),
+    "openssh": (("-algorithm", "ED25519"), "OPENSSH PRIVATE KEY"),
+    "dsa": (("-algorithm", "RSA"), "DSA PRIVATE KEY"),
+    "encrypted": (("-algorithm", "RSA"), "ENCRYPTED PRIVATE KEY"),
+}
+
+
+def pem_b64(genpkey_args, label):
+    """A fresh key under the given PEM label, base64-encoded a second time."""
+    body = der_b64(*genpkey_args)
+    lines = "\n".join(body[i:i + 64] for i in range(0, len(body), 64))
+    return base64.b64encode(f"-----BEGIN {label}-----\n{lines}\n-----END {label}-----\n".encode()).decode()
+
+
 def make_secrets():
     rsa = der_b64("-algorithm", "RSA")
     pem = run(["openssl", "genpkey", "-algorithm", "RSA"]).stdout.decode()
@@ -55,6 +74,9 @@ def make_secrets():
         "der-ec-pkcs8": (der_b64("-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256",
                                  convert=["pkcs8", "-topk8", "-nocrypt"]), "der-private-key-b64"),
         "der-ed25519": (der_b64("-algorithm", "ED25519"), "der-private-key-b64"),
+        # The 2026-12-28 leak: PEM keys base64-encoded again in a config diff, whole and cut short.
+        **{f"pem-b64-{name}": (f"    key: {pem_b64(*args)}", "pem-private-key-b64") for name, args in PEM_KINDS.items()},
+        "pem-b64-cut": (f"    key: {pem_b64(*PEM_KINDS['ec-sec1'])[:180]}", "pem-private-key-b64"),
         # The 2026-12-09 leak: KeePassXC keepassxc.ini [KeeShare] Own=, bare PKCS#8 in XML.
         "keeshare-ini": (
             'Own="<?xml version=\\"1.0\\"?><KeeShare><PrivateKey>'
@@ -132,11 +154,41 @@ class HookTests(unittest.TestCase):
             broken.chmod(0o755)
             env = dict(os.environ, SECRET_REDACT_GITLEAKS=str(broken))
             out = json.loads(hook({"stdout": "anything"}, env))
-        self.assertIn("withheld", out["hookSpecificOutput"]["updatedToolOutput"])
+        self.assertIn("withheld", out["hookSpecificOutput"]["updatedToolOutput"]["stdout"])
+
+    def test_withheld_output_keeps_the_tool_shape(self):
+        """Claude Code uses the original output when the replacement doesn't fit the tool's shape."""
+        big = "x" * 1_000_001
+        shapes = {
+            "Bash": {"stdout": big, "stderr": "s3cret", "interrupted": False, "isImage": False},
+            "Read": {"type": "text", "file": {"filePath": "/a", "content": big, "numLines": 1}},
+            "MCP": [{"type": "text", "text": big}, {"type": "text", "text": "s3cret"}],
+            "string": big,
+        }
+
+        def shape(node):
+            if isinstance(node, dict):
+                return {key: shape(value) for key, value in node.items()}
+            return [shape(value) for value in node] if isinstance(node, list) else type(node)
+
+        for name, response in shapes.items():
+            with self.subTest(name):
+                out = json.loads(hook(response))["hookSpecificOutput"]["updatedToolOutput"]
+                self.assertEqual(shape(out), shape(response))
+                self.assertIn("withheld", json.dumps(out))
+                self.assertFalse("s3cret" in json.dumps(out) or "xxxx" in json.dumps(out), name)
+                if name == "Read":
+                    self.assertEqual(out["type"], "text")
+
+    def test_an_encoded_key_no_rule_can_place_is_withheld(self):
+        """Gitleaks finds this only after decoding it, so there is no text to redact."""
+        key = f"-----BEGIN PGP PRIVATE KEY BLOCK-----\n{self.secrets['der-rsa-pkcs8'][0]}"
+        out = hook({"stdout": base64.b64encode(key.encode()).decode(), "stderr": ""})
+        self.assertIn("withheld", json.loads(out)["hookSpecificOutput"]["updatedToolOutput"]["stdout"])
 
     def test_oversize_output_is_withheld(self):
         out = json.loads(hook({"stdout": "x" * 1_000_001}))
-        self.assertIn("1 MB", out["hookSpecificOutput"]["updatedToolOutput"])
+        self.assertIn("1 MB", out["hookSpecificOutput"]["updatedToolOutput"]["stdout"])
 
     def test_command_wrapper_redacts(self):
         text, rule = self.secrets["keeshare-ini"]

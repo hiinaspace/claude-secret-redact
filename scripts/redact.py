@@ -29,11 +29,23 @@ def find_gitleaks():
 
 
 def replacements(text):
+    """{secret: placeholder} for every finding, or ScanError if any can't be placed.
+
+    Gitleaks also decodes base64 and reports what it finds inside, which isn't in the text as such.
+    That is fine when redacting the other findings removes it too, so scan the result again.
+    """
+    substitutions, unplaced = scan(text)
+    if unplaced and (not substitutions or scan(redact(text, substitutions)) != ({}, False)):
+        raise ScanError("could not locate a Gitleaks finding")
+    return substitutions
+
+
+def scan(text):
     data = text.encode()
     if len(data) > MAX_BYTES:
         raise ScanError("output exceeds the 1 MB scan limit")
     if not data:
-        return {}
+        return {}, False
 
     command = [
         find_gitleaks(),
@@ -54,13 +66,17 @@ def replacements(text):
         if not isinstance(findings, list) or bool(findings) != (report.returncode == LEAK_EXIT):
             raise ScanError("invalid Gitleaks report")
         substitutions = {}
+        unplaced = False
         for finding in findings:
             secret = finding["Secret"]
             rule = finding["RuleID"]
-            if not secret or secret not in text or not re.fullmatch(r"[a-zA-Z0-9_-]+", rule):
-                raise ScanError("could not locate a Gitleaks finding")
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+", rule):
+                raise ScanError("invalid Gitleaks report")
+            if not secret or secret not in text:
+                unplaced = True
+                continue
             substitutions[secret] = f"<redacted:{rule}:{secret[-4:]}>"
-        return substitutions
+        return substitutions, unplaced
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
         raise ScanError("could not complete the Gitleaks scan") from None
 
@@ -92,4 +108,21 @@ def replace(node, substitutions):
         return {key: replace(value, substitutions) for key, value in node.items()}
     if isinstance(node, list):
         return [replace(value, substitutions) for value in node]
+    return node
+
+
+def withhold(node, notice):
+    """Copy of a tool response with its text removed and the notice in its place.
+
+    Claude Code checks a replacement against the tool's own output shape and, when it doesn't fit,
+    logs an error and uses the ORIGINAL output. So keep every key, list and non-string value, and
+    the short `type` tags that pick a schema variant.
+    """
+    if isinstance(node, str):
+        return notice
+    if isinstance(node, dict):
+        return {key: value if key == "type" and isinstance(value, str) and len(value) <= 32
+                else withhold(value, notice) for key, value in node.items()}
+    if isinstance(node, list):
+        return [withhold(value, notice) for value in node]
     return node

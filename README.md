@@ -43,7 +43,9 @@ public-key SPKI blobs don't match the DER rule. Agents can still read `.sops.yam
 ## Behavior and cost
 
 - **Fails closed.** The output is replaced by a `withheld` notice when gitleaks can't run, when it
-  returns something unexpected, or when the output is over 1 MB. The tool still ran. For large
+  returns something unexpected, or when the output is over 1 MB. The tool still ran. The notice
+  replaces the text inside the tool's own output structure: Claude Code ignores a replacement that
+  doesn't fit that structure and shows the original (fixed in 0.1.1; 0.1.0 leaked this way). For large
   output, write it to a file and grep the part you need.
 - **About 35 ms per tool call** on a laptop. Roughly 12 ms is Python startup, 10 ms imports and 25 ms
   gitleaks compiling its rules. A 150 KB output takes about 170 ms, most of it scanning.
