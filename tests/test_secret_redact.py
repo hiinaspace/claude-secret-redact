@@ -11,6 +11,7 @@ here whenever a leak gets past the hook.
 import base64
 import json
 import os
+import random
 from pathlib import Path
 import shutil
 import subprocess
@@ -104,6 +105,26 @@ def public_samples():
     }
 
 
+def lookalike_samples():
+    """Lines the generic rule flagged in real sessions, though nothing in them is secret.
+    Seeded, so every run scans the same strings."""
+    rng = random.Random(1)
+    b64 = lambda: base64.b64encode(rng.randbytes(32)).decode().rstrip("=")
+    hexes = lambda n: rng.randbytes(n // 2).hex()
+    return {
+        "git-signatures": "\\n".join(
+            f'Good "git" signature for a@x with ED25519-SK key SHA256:{b64()}' for _ in range(8)),
+        "git-signature-quoted": f'"Good git signature with ECDSA key SHA256:{b64()}"',
+        "touch-prompt": f"Confirm user presence for key ED25519-SK SHA256:{b64()}",
+        "signer-digests": "\n".join(
+            f"Signer #1 public key {name} digest: {hexes(n)}"
+            for name, n in (("SHA-256", 64), ("SHA-1", 40), ("MD5", 32))),
+        "cache-key": f'"cache_key": "{hexes(64)}", "schema": 29',
+        "unique-key": f"'unique_key': '{hexes(32)}'",
+        "go-constant": "\tif r.Key.Type == sshsig." + "SKEd25519 {",
+    }
+
+
 def core(text):
     """A middle slice of the secret, away from the last 4 chars the tag shows.
     Assertions use it only in boolean form so a failure never prints it."""
@@ -146,6 +167,20 @@ class HookTests(unittest.TestCase):
         for name, text in public_samples().items():
             with self.subTest(name):
                 self.assertTrue(hook({"stdout": text, "stderr": ""}) == "", f"{name} was flagged")
+
+    def test_lookalikes_pass(self):
+        for name, text in lookalike_samples().items():
+            with self.subTest(name):
+                self.assertTrue(hook({"stdout": text, "stderr": ""}) == "", f"{name} was flagged")
+
+    def test_a_token_beside_a_lookalike_is_still_redacted(self):
+        token = base64.b64encode(os.urandom(32)).decode().rstrip("=")
+        for name, text in lookalike_samples().items():
+            with self.subTest(name):
+                out = hook({"stdout": f'{text}\napi_token = "{token}"', "stderr": ""})
+                self.assertTrue(out and token not in out, f"{name}: the token survived")
+                same_line = hook({"stdout": f'{text.splitlines()[-1]} api_token="{token}"'})
+                self.assertTrue(same_line and token not in same_line, f"{name}: same-line token survived")
 
     def test_fails_closed_when_gitleaks_breaks(self):
         with tempfile.TemporaryDirectory() as tmp:

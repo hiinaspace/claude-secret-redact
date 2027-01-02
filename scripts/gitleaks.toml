@@ -21,7 +21,26 @@ regex = '''LS0tLS1CRUdJTiB(?:QUklWQVRF|FQyBQUklWQVRF|SU0EgUFJJVkFURS|EU0EgUFJJVk
 keywords = ["ls0tls1crudjti"]
 
 # Hook-only: public keys are not secrets (agents must be able to read .sops.yaml recipients).
-[allowlist]
+[[allowlists]]
 description = "age and ssh public material"
 regexTarget = "secret"
 regexes = ['''^age1(pq1|tagpq1)?[02-9ac-hj-np-z]{20,}$''', '''^SHA256:[A-Za-z0-9+/]{43}$''']
+
+# Lookalikes the generic rule flagged in real sessions (2026-12-05 to 2027-01-02). The match is the
+# key word through the value of one finding, so a token elsewhere on the line is still caught.
+[[allowlists]]
+description = "fingerprints, signer digests and cache keys"
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = [
+  # In `key SHA256:...` the extracted secret has no SHA256: prefix, so the entry above misses it.
+  '''SHA256:[A-Za-z0-9+/]{43}(?:[^A-Za-z0-9+/=]|$)''',
+  '''(?i)key (?:SHA-?1|SHA-?256|MD5) digest: [0-9a-f]{32,64}''',
+  '''(?i)(?:cache|unique)_key["']?\s*[:=]\s*["']?[0-9a-f]{32,64}\b''',
+]
+
+[[allowlists]]
+description = "Go sshsig constants such as sshsig.SKEd25519"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^sshsig\.[A-Z][A-Za-z0-9]*$''']

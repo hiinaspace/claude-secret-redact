@@ -39,6 +39,8 @@ To check it, have Claude run `age-keygen -pq` (age ≥ 1.3). The output should s
 
 Public material passes: age public keys and SSH `SHA256:` fingerprints are allowlisted, and
 public-key SPKI blobs don't match the DER rule. Agents can still read `.sops.yaml` recipients and known_hosts output.
+The catch-all `generic-api-key` rule also skips a few lookalikes: fingerprints in `key SHA256:…` lines,
+APK signer digests, hex `cache_key`/`unique_key` values and Go `sshsig.` constants.
 
 ## Behavior and cost
 
